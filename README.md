@@ -2,7 +2,7 @@
 
 > 건강한 변화는 알아차림에서 시작됩니다.
 
-[![test](https://github.com/OWNER/REPO/actions/workflows/test.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/test.yml)
+[![test](https://github.com/KYU-SW/HLEX/actions/workflows/test.yml/badge.svg)](https://github.com/KYU-SW/HLEX/actions/workflows/test.yml)
 
 손톱 물어뜯기·입술 뜯기·피부 뜯기 같은 **신체집중반복행동(BFRB)** 을 겪는 사람이, 행동이 일어나는 순간을 알아차려 기록하고, 상황에 맞는 **대체 행동을 직접 실험**하며 *나에게 실제로 효과가 있는 방법*을 찾아가도록 돕는 자가관리 웹 앱입니다.
 
