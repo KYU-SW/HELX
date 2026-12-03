@@ -2,11 +2,11 @@
 
 > 건강한 변화는 알아차림에서 시작됩니다.
 
-[![test](https://github.com/KYU-SW/HLEX/actions/workflows/test.yml/badge.svg)](https://github.com/KYU-SW/HLEX/actions/workflows/test.yml)
+[![test](https://github.com/kyu-sw/HLEX/actions/workflows/test.yml/badge.svg)](https://github.com/kyu-sw/HLEX/actions/workflows/test.yml)
 
 손톱 물어뜯기·입술 뜯기·피부 뜯기 같은 **신체집중반복행동(BFRB)** 을 겪는 사람이, 행동이 일어나는 순간을 알아차려 기록하고, 상황에 맞는 **대체 행동을 직접 실험**하며 *나에게 실제로 효과가 있는 방법*을 찾아가도록 돕는 자가관리 웹 앱입니다.
 
-- **데모**: https://KYU-SW.github.io/HLEX/ (가입 후 사용. 서버 연결 없이 둘러보려면 `config.js` 를 지우고 `index.html` 을 열면 데모 모드로 실행됩니다)
+- **데모**: https://kyu-sw.github.io/HLEX/ (가입 후 사용. 서버 연결 없이 둘러보려면 `config.js` 를 지우고 `index.html` 을 열면 데모 모드로 실행됩니다)
 - **팀/프로젝트**: HLEX (Healthier Life Experience) · 건양대학교 캡스톤 · 1인 수행
 - **문서**: [기본 설계 계획서](docs/design/01-basic-design-plan.pdf) · [상세 설계서](docs/design/02-detailed-design.pdf) · [유사 앱 조사](docs/market-research.md) · [참고문헌](docs/references.md) · [파일럿 계획·결과](docs/pilot/README.md)
 
