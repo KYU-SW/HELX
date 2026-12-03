@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>알아챔 by HLEX</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="src/logic.js"></script>
+<!--
+  ============================================================
+  Supabase 설정 안내
+  ============================================================
+  1) supabase.com 에서 무료 프로젝트를 생성하세요.
+  2) 아래 SQL을 Supabase SQL 에디터에서 실행해 테이블을 만드세요.
+  3) 아래 <script> 안의 SUPABASE_URL / SUPABASE_ANON_KEY 값을
+     본인 프로젝트의 Project URL / anon public key로 바꿔주세요.
+  4) 이 파일은 외부 네트워크 요청(Supabase 포함)이 필요하므로,
+     Netlify, Vercel 같은 본인 소유의 정적 호스팅에 올려서 사용하세요.
+  5) 이 앱은 "아이디"로 로그인하도록 되어 있어요. 내부적으로는
+     아이디를 가짜 이메일(아이디@hlex.local)로 변환해 Supabase Auth에
+     넘기기 때문에, Authentication > Providers > Email 메뉴에서
+     "Confirm email" 옵션을 반드시 꺼두세요. (실제로 받을 수 없는
+     주소라 인증 메일이 전달되지 않습니다.)
+
+  create table profiles (
+    id uuid references auth.users primary key,
+    username text unique,
+    onboarded boolean default false,
+    behaviors text[],
+    primary_behavior text,
+    situations text[],
+    goal text,
+    created_at timestamptz default now()
+  );
+
+  create table records (
+    id uuid primary key,
+    user_id uuid references auth.users not null,
+    ts timestamptz not null,
+    behavior text, activity text, feeling text, intensity int,
+    aware_timing text
+  );
+
+  ※ 이미 records 테이블을 만들어 두었다면 아래 한 줄만 실행하세요:
+  alter table records add column aware_timing text;
+
+  create table experiments (
+    id uuid primary key,
+    user_id uuid references auth.users not null,
+    ts timestamptz not null,
+    behavior text, feeling text, method text,
+    before_val int, after_val int, feedback text
+  );
+
+  create table prevention_sessions (
+    id uuid primary key,
+    user_id uuid references auth.users not null,
+    ts timestamptz not null,
+    situation text, occurred text
+  );
+
+  alter table profiles enable row level security;
+  alter table records enable row level security;
+  alter table experiments enable row level security;
+  alter table prevention_sessions enable row level security;
+
+  create policy "own profile" on profiles for all using (auth.uid() = id);
+  create policy "own records" on records for all using (auth.uid() = user_id);
+  create policy "own experiments" on experiments for all using (auth.uid() = user_id);
+  create policy "own prevention" on prevention_sessions for all using (auth.uid() = user_id);
+  ============================================================
+-->
+<style>
+  :root{
+    --bg: #EEF2EC;
+    --frame: #1C2420;
+    --surface: #FFFFFF;
+    --surface-soft: #E4EBE3;
+    --line: #D9E1D6;
+    --ink: #22291F;
+    --ink-soft: #63705F;
+    --sage: #3F6F5C;
+    --sage-deep: #2A5245;
+    --sage-pale: #DCE9DF;
+    --clay: #C77B62;
+    --clay-pale: #F3DCD2;
+    --amber: #C99A3E;
+    --radius-l: 28px;
+    --radius-m: 18px;
+    --radius-s: 12px;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background: var(--bg);
+    font-family:'Noto Sans KR', sans-serif;
+    color:var(--ink);
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    min-height:100vh;
+    padding:28px 12px 60px;
+  }
+  .device{
+    width:390px;
+    max-width:100%;
+    background: var(--frame);
+    border-radius:46px;
+    padding:14px;
+    box-shadow: 0 30px 60px -20px rgba(28,36,32,0.45);
+  }
+  .screen{
+    background: var(--bg);
+    border-radius:34px;
+    height:790px;
+    overflow:hidden;
+    position:relative;
+    display:flex;
+    flex-direction:column;
+  }
+  .statusbar{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:16px 26px 4px;
+    font-size:13px;
+    color: var(--ink-soft);
+    font-weight:600;
+    flex-shrink:0;
+  }
+  .content{
+    flex:1;
+    overflow-y:auto;
+    padding:6px 22px 24px;
+  }
+  .content::-webkit-scrollbar{width:0;}
+  h1,h2,h3{
+    font-family:'Gowun Batang', serif;
+    font-weight:700;
+    margin:0;
+    color:var(--ink);
+    line-height:1.32;
+  }
+  p{margin:0;line-height:1.6;}
+  .eyebrow-free{margin-top:2px;}
+  .lede{
+    font-size:14.5px;
+    color:var(--ink-soft);
+    margin-top:8px;
+    line-height:1.6;
+  }
+  .stack{display:flex;flex-direction:column;}
+  .gap-8{gap:8px;} .gap-10{gap:10px;} .gap-12{gap:12px;} .gap-16{gap:16px;} .gap-20{gap:20px;} .gap-24{gap:24px;}
+  .row{display:flex;flex-wrap:wrap;}
+  .chip{
+    border:1px solid var(--line);
+    background: var(--surface);
+    border-radius:999px;
+    padding:10px 16px;
+    font-size:14px;
+    font-weight:500;
+    color: var(--ink);
+    cursor:pointer;
+    transition:all .15s ease;
+    user-select:none;
+  }
+  .chip:hover{border-color:var(--sage);}
+  .chip.selected{
+    background: var(--sage);
+    border-color:var(--sage);
+    color:#fff;
+  }
+  .chip.block{width:100%;text-align:left;border-radius:var(--radius-m);padding:14px 16px;}
+  .card{
+    background: var(--surface);
+    border:1px solid var(--line);
+    border-radius: var(--radius-m);
+    padding:16px 18px;
+  }
+  .card-soft{
+    background: var(--surface-soft);
+    border-radius: var(--radius-m);
+    padding:16px 18px;
+  }
+  .btn{
+    border:none;
+    border-radius:999px;
+    padding:15px 22px;
+    font-family:'Noto Sans KR', sans-serif;
+    font-size:15.5px;
+    font-weight:600;
+    cursor:pointer;
+    width:100%;
+    transition: transform .12s ease, opacity .12s ease;
+  }
+  .btn:active{transform:scale(0.98);}
+  .btn-primary{background:var(--sage); color:#fff;}
+  .btn-primary:disabled{background:#AEC0AC;cursor:not-allowed;}
+  .btn-ghost{background:transparent; color:var(--sage-deep); border:1px solid var(--line);}
+  .btn-text{background:transparent;color:var(--ink-soft); font-weight:500; padding:10px;}
+  .btn-clay{background:var(--clay); color:#fff;}
+  .topnav{
+    display:flex; align-items:center; gap:10px;
+    padding: 8px 0 10px;
+  }
+  .backbtn{
+    width:34px;height:34px;border-radius:50%;
+    background:var(--surface); border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer; flex-shrink:0; font-size:16px; color:var(--ink-soft);
+  }
+  .stepdots{display:flex; gap:6px; margin:2px 0 18px;}
+  .stepdots span{width:22px;height:4px;border-radius:2px;background:var(--line);}
+  .stepdots span.on{background:var(--sage);}
+  .bottomnav{
+    display:flex;
+    border-top:1px solid var(--line);
+    background: var(--surface);
+    flex-shrink:0;
+  }
+  .navitem{
+    flex:1; text-align:center; padding:12px 0 16px; cursor:pointer;
+    color: var(--ink-soft); font-size:12px; font-weight:600;
+  }
+  .navitem .navicon{font-size:20px; display:block; margin-bottom:2px;}
+  .navitem.active{color:var(--sage-deep);}
+  .hero-btn-wrap{
+    display:flex; flex-direction:column; align-items:center; margin: 18px 0 6px;
+  }
+  .hero-btn{
+    width:172px; height:172px; border-radius:50%;
+    background: radial-gradient(circle at 32% 28%, #4d8a72, var(--sage-deep));
+    color:#fff; border:none; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-family:'Gowun Batang', serif; font-size:17px; font-weight:700;
+    box-shadow: 0 18px 30px -12px rgba(42,82,69,0.55);
+    text-align:center; line-height:1.4; padding:10px;
+    transition: transform .12s ease;
+  }
+  .hero-btn:active{transform:scale(0.96);}
+  .hero-sub{font-size:12px; font-weight:400; opacity:0.85; margin-top:4px; font-family:'Noto Sans KR',sans-serif;}
+  .statgrid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+  .statnum{font-family:'Gowun Batang',serif; font-size:28px; color:var(--sage-deep);}
+  .statlabel{font-size:12.5px; color:var(--ink-soft); margin-top:2px;}
+  .intensity-row{display:flex; gap:8px; justify-content:space-between;}
+  .intbtn{
+    flex:1; aspect-ratio:1/1; border-radius:14px; border:1px solid var(--line);
+    background:var(--surface); font-weight:700; font-size:15px; cursor:pointer; color:var(--ink);
+  }
+  .intbtn.selected{ background:var(--clay); border-color:var(--clay); color:#fff;}
+  .scale-labels{display:flex; justify-content:space-between; font-size:11px; color:var(--ink-soft); margin-top:6px;}
+  .divider{height:1px; background:var(--line); margin: 18px 0;}
+  .footer-fixed{
+    padding:14px 22px 20px; flex-shrink:0; background:linear-gradient(180deg, rgba(238,242,236,0), var(--bg) 40%);
+  }
+  .badge{
+    display:inline-block; background:var(--sage-pale); color:var(--sage-deep);
+    font-size:11.5px; font-weight:700; padding:4px 10px; border-radius:999px;
+  }
+  .quotebar{
+    border-left:3px solid var(--sage); padding-left:12px; font-size:13.5px; color:var(--ink-soft); line-height:1.6;
+  }
+  .timerwrap{display:flex; flex-direction:column; align-items:center; margin:36px 0;}
+  .timercircle{
+    width:200px;height:200px;border-radius:50%;
+    border:10px solid var(--sage-pale);
+    display:flex; align-items:center; justify-content:center; flex-direction:column;
+    position:relative;
+  }
+  .timernum{font-family:'Gowun Batang',serif; font-size:44px; color:var(--sage-deep);}
+  .list-row{
+    display:flex; justify-content:space-between; align-items:baseline;
+    padding:10px 0; border-bottom:1px solid var(--line);
+  }
+  .list-row:last-child{border-bottom:none;}
+  .list-row .k{font-size:13.5px; color:var(--ink-soft);}
+  .list-row .v{font-size:14px; font-weight:600; text-align:right; max-width:60%;}
+  .toast{
+    position:absolute; bottom:90px; left:50%; transform:translateX(-50%);
+    background: var(--ink); color:#fff; padding:10px 18px; border-radius:999px;
+    font-size:13px; opacity:0; transition:opacity .25s ease; pointer-events:none; z-index:20;
+  }
+  .toast.show{opacity:1;}
+  .privacy-link{font-size:12.5px; color:var(--sage-deep); text-decoration:underline; cursor:pointer; background:none; border:none; padding:0; font-family:'Noto Sans KR',sans-serif;}
+  .modal-overlay{
+    position:absolute; inset:0; background:rgba(20,26,20,0.5);
+    display:flex; align-items:flex-end; z-index:30;
+  }
+  .modal-sheet{
+    background:var(--surface); width:100%; border-radius:24px 24px 0 0;
+    padding:24px 22px 26px; max-height:80%; overflow-y:auto;
+  }
+  .field{ display:flex; flex-direction:column; gap:6px; margin-top:14px; }
+  .field label{ font-size:12.5px; font-weight:600; color:var(--ink-soft); }
+  .input{
+    border:1px solid var(--line); background:var(--surface);
+    border-radius:var(--radius-s); padding:13px 14px; font-size:14.5px;
+    font-family:'Noto Sans KR',sans-serif; color:var(--ink); width:100%;
+  }
+  .input:focus{ outline:none; border-color:var(--sage); }
+  .form-error{ color:#B0473F; font-size:12.5px; margin-top:10px; min-height:16px; }
+</style>
+</head>
+<body>
+<div class="device">
+  <div class="screen" id="screen">
+    <div class="statusbar"><span>9:41</span><span>알아챔</span></div>
+    <div class="content" id="content"></div>
+    <div id="toast" class="toast"></div>
+  </div>
+</div>
+
+<script>
+/* ---------------------------- SUPABASE CLIENT ---------------------------- */
+// Publishable key는 브라우저에 공개돼도 안전한 키예요. 데이터 보호는 Row Level Security가 담당해요.
+// 주의: Secret key(service_role)는 절대 이 파일에 넣지 마세요.
+const CFG = window.HLEX_CONFIG || {};   // config.js (없으면 서버 연결 없이 데모 모드로 실행)
+const SUPABASE_URL = CFG.SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = CFG.SUPABASE_ANON_KEY || '';
+const { BEHAVIORS, SITUATIONS, GOALS, ACTIVITIES, AWARE_TIMINGS, FEELINGS, CONTROL, MIN_TRIES, METHODS, WHY,
+  SAVE_ERROR_MESSAGE, LOAD_ERROR_MESSAGE, isControl, theoryOf, timingLead, usernameToEmail, emailToUsername, validateCredentials, friendlyAuthError,
+  todayCount, mostFrequent, hourBucketLabel, summarizeTiming, methodStats, fmtChange, bestMethodOverall } = HLEX;
+const sb = (typeof supabase !== 'undefined' && SUPABASE_URL.startsWith('http') && SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.startsWith('YOUR_'))
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+function uid(){
+  return (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(16).slice(2));
+}
+
+/* ---------------------------- DATA LAYER ---------------------------- */
+const DEFAULT_DATA = () => ({
+  onboarded: false,
+  username: '',
+  behaviors: [],
+  primaryBehavior: '',
+  situations: [],
+  goal: '',
+  records: [],
+  experiments: [],
+  preventionSessions: []
+});
+
+let DATA = null;
+let CURRENT_USER = null; // { id, email }
+
+async function checkSession(){
+  if(!sb) return null;
+  const { data: { session } } = await sb.auth.getSession();
+  return session ? session.user : null;
+}
+
+async function loadData(){
+  if(!sb || !CURRENT_USER){ DATA = DEFAULT_DATA(); return; }
+  DATA = DEFAULT_DATA();
+  DATA.username = emailToUsername(CURRENT_USER.email);   // 프로필에 아이디가 없을 때의 대비책
+  try{
+    const results = await Promise.all([
+      sb.from('profiles').select('*').eq('id', CURRENT_USER.id).maybeSingle(),
+      sb.from('records').select('*').eq('user_id', CURRENT_USER.id).order('ts'),
+      sb.from('experiments').select('*').eq('user_id', CURRENT_USER.id).order('ts'),
+      sb.from('prevention_sessions').select('*').eq('user_id', CURRENT_USER.id).order('ts')
+    ]);
+    const loadErr = results.find(r => r.error);
+    if(loadErr){ console.error('load failed', loadErr.error); showToast(LOAD_ERROR_MESSAGE); }
+    const [{ data: profile }, { data: records }, { data: experiments }, { data: prevention }] = results;
+    if(profile){
+      DATA.onboarded = !!profile.onboarded;
+      DATA.username = profile.username || '';
+      DATA.behaviors = profile.behaviors || [];
+      DATA.primaryBehavior = profile.primary_behavior || '';
+      DATA.situations = profile.situations || [];
+      DATA.goal = profile.goal || '';
+    }
+    DATA.records = (records||[]).map(r => ({ id:r.id, ts:new Date(r.ts).getTime(), behavior:r.behavior, activity:r.activity, feeling:r.feeling, intensity:r.intensity, awareTiming:r.aware_timing || '' }));
+    DATA.experiments = (experiments||[]).map(e => ({ id:e.id, ts:new Date(e.ts).getTime(), behavior:e.behavior, feeling:e.feeling, method:e.method, before:e.before_val, after:e.after_val, feedback:e.feedback }));
+    DATA.preventionSessions = (prevention||[]).map(p => ({ id:p.id, ts:new Date(p.ts).getTime(), situation:p.situation, occurred:p.occurred }));
+  }catch(e){
+    console.error('load failed', e);
+  }
+}
+
+function reportSaveError(label, err){
+  console.error(label, err);
+  showToast(SAVE_ERROR_MESSAGE);
+}
+async function saveProfile(){
+  if(!sb || !CURRENT_USER) return;
+  try{
+    const { error } = await sb.from('profiles').upsert({
+      id: CURRENT_USER.id,
+      username: DATA.username,
+      onboarded: DATA.onboarded,
+      behaviors: DATA.behaviors,
+      primary_behavior: DATA.primaryBehavior,
+      situations: DATA.situations,
+      goal: DATA.goal
+    });
+    if(error) reportSaveError('profile save failed', error);
+  }catch(e){ reportSaveError('profile save failed', e); }
+}
+async function insertRecord(rec){
+  if(!sb || !CURRENT_USER) return;
+  const row = {
+    id: rec.id, user_id: CURRENT_USER.id, ts: new Date(rec.ts).toISOString(),
+    behavior: rec.behavior, activity: rec.activity, feeling: rec.feeling, intensity: rec.intensity,
+    aware_timing: rec.awareTiming || null
+  };
+  try{
+    let { error } = await sb.from('records').insert(row);
+    // aware_timing 컬럼을 아직 추가하지 않았다면, 컬럼 없이 다시 저장해서 기록이 사라지지 않게 함
+    if(error && /aware_timing/.test(error.message || '')){
+      delete row.aware_timing;
+      ({ error } = await sb.from('records').insert(row));
+    }
+    if(error) reportSaveError('record insert failed', error);
+  }catch(e){ reportSaveError('record insert failed', e); }
+}
+async function updateRecordField(id, field, value){
+  if(!sb || !CURRENT_USER) return;
+  const col = field === 'awareTiming' ? 'aware_timing' : field;
+  try{
+    const { error } = await sb.from('records').update({ [col]: value }).eq('id', id).eq('user_id', CURRENT_USER.id);
+    if(error) reportSaveError('record update failed', error);
+  }catch(e){ reportSaveError('record update failed', e); }
+}
+async function insertExperiment(exp){
+  if(!sb || !CURRENT_USER) return;
+  try{
+    const { error } = await sb.from('experiments').insert({
+      id: exp.id, user_id: CURRENT_USER.id, ts: new Date(exp.ts).toISOString(),
+      behavior: exp.behavior, feeling: exp.feeling, method: exp.method,
+      before_val: exp.before, after_val: exp.after, feedback: exp.feedback
+    });
+    if(error){ reportSaveError('experiment insert failed', error); return false; }
+    return true;
+  }catch(e){ reportSaveError('experiment insert failed', e); return false; }
+}
+async function insertPrevention(p){
+  if(!sb || !CURRENT_USER) return;
+  try{
+    const { error } = await sb.from('prevention_sessions').insert({
+      id: p.id, user_id: CURRENT_USER.id, ts: new Date(p.ts).toISOString(),
+      situation: p.situation, occurred: p.occurred
+    });
+    if(error){ reportSaveError('prevention insert failed', error); return false; }
+    return true;
+  }catch(e){ reportSaveError('prevention insert failed', e); return false; }
+}
+async function wipeAllData(){
+  if(!sb || !CURRENT_USER) return;
+  try{
+    const results = await Promise.all([
+      sb.from('records').delete().eq('user_id', CURRENT_USER.id),
+      sb.from('experiments').delete().eq('user_id', CURRENT_USER.id),
+      sb.from('prevention_sessions').delete().eq('user_id', CURRENT_USER.id)
+    ]);
+    const failed = results.find(r => r.error);
+    if(failed){ reportSaveError('wipe failed', failed.error); return false; }
+    const { error } = await sb.from('profiles').upsert({
+      id: CURRENT_USER.id, onboarded:false, behaviors:[], primary_behavior:'', situations:[], goal:''
+    });
+    if(error){ reportSaveError('wipe profile failed', error); return false; }
+    return true;
+  }catch(e){ reportSaveError('wipe failed', e); return false; }
+}
+
+/* ---------------------------- CONTENT MAPS ---------------------------- */
+
+function showWhy(){
+  const m = FLOW.method;
+  const w = WHY[m.name] || {theory:'', text:'이 방법은 사용자가 직접 실험으로 효과를 확인하는 방법이에요.'};
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.onclick = (e)=>{ if(e.target===overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="modal-sheet">
+      <h3 style="font-size:17px;">왜 이 방법인가요?</h3>
+      <p style="font-size:13.5px; font-weight:600; margin-top:12px;">${m.name}</p>
+      ${w.theory ? `<div class="badge" style="margin-top:8px;">${w.theory}</div>` : ''}
+      <p style="font-size:13.5px; color:var(--ink); line-height:1.7; margin-top:12px;">${w.text}</p>
+      <div class="card-soft" style="margin-top:16px;">
+        <p style="font-size:12.5px; color:var(--ink-soft); line-height:1.7;">
+        이 이론들은 BFRB 치료(HRT, ComB)에서 쓰이는 원리예요. 개별 방법이 앱에서 효과가 있는지는 입증된 것이 아니라서, 직접 실험으로 확인해보는 거예요.
+        </p>
+      </div>
+      <button class="btn btn-text" style="margin-top:12px;" onclick="this.closest('.modal-overlay').remove()">닫기</button>
+    </div>`;
+  document.getElementById('screen').appendChild(overlay);
+}
+
+
+/* ---------------------------- ROUTER ---------------------------- */
+let ROUTE = 'loading';
+let FLOW = {}; // transient state for in-progress record/experiment
+let TIMER_HANDLE = null;
+
+function go(route, extra){
+  if(TIMER_HANDLE){ clearInterval(TIMER_HANDLE); TIMER_HANDLE=null; }
+  ROUTE = route;
+  if(extra) Object.assign(FLOW, extra);
+  render();
+}
+
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 1800);
+}
+
+/* ---------------------------- HELPERS ---------------------------- */
+const INTENSITY_COLORS = {1:'#4C8F5E', 2:'#8DA84A', 3:'#D1A93C', 4:'#D97F44', 5:'#C0503F'};
+function intensityBtnStyle(n, selected){
+  if(!selected) return '';
+  return `style="background:${INTENSITY_COLORS[n]};border-color:${INTENSITY_COLORS[n]};color:#fff;"`;
+}
+function fmtTime(ts){
+  const d = new Date(ts);
+  const h = d.getHours();
+  const ampm = h < 12 ? '오전' : '오후';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${ampm} ${h12}시`;
+}
+// 순수 로직은 src/logic.js(HLEX)에 있고, 여기서는 앱 상태(DATA)를 넘겨 호출한다.
+function controlBaseline(){ return HLEX.controlBaseline(DATA.experiments); }
+function suggestMethod(feeling, opts){ return HLEX.suggestMethod(feeling, DATA.experiments, opts); }
+
+/* ---------------------------- RENDER ---------------------------- */
+function render(){
+  const c = document.getElementById('content');
+  let html = '';
+  switch(ROUTE){
+    case 'loading': html = renderLoading(); break;
+    case 'auth-login': html = renderAuthLogin(); break;
+    case 'auth-signup': html = renderAuthSignup(); break;
+    case 'onboard-intro': html = renderOnboardIntro(); break;
+    case 'onboard-behavior': html = renderOnboardBehavior(); break;
+    case 'onboard-situation': html = renderOnboardSituation(); break;
+    case 'onboard-goal': html = renderOnboardGoal(); break;
+    case 'home': html = renderHome(); break;
+    case 'record-behavior': html = renderRecordBehavior(); break;
+    case 'record-detail': html = renderRecordDetail(); break;
+    case 'coach': html = renderCoach(); break;
+    case 'plan': html = renderPlan(); break;
+    case 'effects': html = renderEffects(); break;
+    case 'experiment-before': html = renderExperimentBefore(); break;
+    case 'experiment-active': html = renderExperimentActive(); break;
+    case 'experiment-after': html = renderExperimentAfter(); break;
+    case 'experiment-feedback': html = renderExperimentFeedback(); break;
+    case 'map': html = renderMap(); break;
+    case 'prevention-setup': html = renderPreventionSetup(); break;
+    case 'prevention-active': html = renderPreventionActive(); break;
+    case 'prevention-checkin': html = renderPreventionCheckin(); break;
+    case 'settings': html = renderSettings(); break;
+    default: html = renderHome();
+  }
+  c.innerHTML = html;
+  if(ROUTE === 'experiment-active') startExperimentTimer();
+  if(ROUTE === 'prevention-active') startPreventionTimer();
+  window._privacyModal && (window._privacyModal = window._privacyModal); // noop keep
+  c.scrollTop = 0;
+}
+
+function withBottomNav(inner, active){
+  return inner + `
+  </div><div class="bottomnav">
+    <div class="navitem ${active==='home'?'active':''}" onclick="go('home')"><span class="navicon">◍</span>홈</div>
+    <div class="navitem ${active==='map'?'active':''}" onclick="go('map')"><span class="navicon">◈</span>지도</div>
+    <div class="navitem ${active==='settings'?'active':''}" onclick="go('settings')"><span class="navicon">⚙</span>설정</div>
+  </div><div style="display:none">`;
+}
+
+/* ---- LOADING ---- */
+function renderLoading(){
+  return `<div style="height:600px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft);font-size:14px;">불러오는 중…</div>`;
+}
+
+/* ---- AUTH ---- */
+// 아이디 로그인: Supabase는 이메일 기반이라, 아이디를 내부적으로
+// "아이디@hlex.local" 형태의 가짜 이메일로 변환해서 사용합니다.
+// 이 방식을 쓰려면 Supabase Authentication > Providers > Email 에서
+// "Confirm email"을 꺼두어야 해요 (실제로 받을 수 없는 주소라 인증 메일이
+// 전달되지 않기 때문입니다).
+function renderAuthLogin(){
+  return `
+  <div style="padding-top:50px; text-align:center;">
+    <div style="font-size:40px;">🌿</div>
+    <h1 style="font-size:23px; margin-top:14px;">다시 오셨네요</h1>
+    <p class="lede" style="margin-top:8px;">로그인하고 나의 기록을 이어가요.</p>
+  </div>
+  <div class="field">
+    <label>아이디</label>
+    <input class="input" type="text" id="login-username" placeholder="영문/숫자/밑줄 3~20자" autocomplete="username" />
+  </div>
+  <div class="field">
+    <label>비밀번호</label>
+    <input class="input" type="password" id="login-pw" placeholder="비밀번호" />
+  </div>
+  <p class="form-error" id="auth-error"></p>
+  <div style="height:60px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="handleLogin()">로그인</button>
+    <button class="btn btn-text" onclick="go('auth-signup')">계정이 없으신가요? 회원가입</button>
+  </div>
+  `;
+}
+
+function renderAuthSignup(){
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('auth-login')">‹</div></div>
+  <h2 style="font-size:21px;">알아챔 시작하기</h2>
+  <p class="lede">아이디를 만들고 나만의 기록을 시작해보세요.</p>
+  <div class="field">
+    <label>아이디</label>
+    <input class="input" type="text" id="signup-username" placeholder="영문/숫자/밑줄 3~20자" autocomplete="username" />
+  </div>
+  <div class="field">
+    <label>비밀번호</label>
+    <input class="input" type="password" id="signup-pw" placeholder="6자 이상" />
+  </div>
+  <p class="form-error" id="auth-error"></p>
+  <div style="height:60px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="handleSignup()">회원가입</button>
+    <button class="btn btn-text" onclick="go('auth-login')">이미 계정이 있으신가요? 로그인</button>
+  </div>
+  `;
+}
+
+function setAuthError(msg){
+  const el = document.getElementById('auth-error');
+  if(el) el.textContent = msg || '';
+}
+
+async function handleLogin(){
+  if(!sb){ setAuthError('Supabase 연결 정보가 설정되지 않았어요.'); return; }
+  const username = document.getElementById('login-username').value.trim();
+  const pw = document.getElementById('login-pw').value;
+  if(!username || !pw){ setAuthError('아이디와 비밀번호를 입력해주세요.'); return; }
+  setAuthError('로그인 중…');
+  let res;
+  try{ res = await sb.auth.signInWithPassword({ email: usernameToEmail(username), password: pw }); }
+  catch(e){ setAuthError(friendlyAuthError('login', e && e.message)); return; }
+  const { data, error } = res;
+  if(error){ setAuthError(friendlyAuthError('login', error.message)); return; }
+  CURRENT_USER = data.user;
+  await loadData();
+  showToast('로그인했어요');
+  go(DATA.onboarded ? 'home' : 'onboard-intro');
+}
+
+async function handleSignup(){
+  if(!sb){ setAuthError('Supabase 연결 정보가 설정되지 않았어요.'); return; }
+  const username = document.getElementById('signup-username').value.trim();
+  const pw = document.getElementById('signup-pw').value;
+  const check = validateCredentials(username, pw);
+  if(!check.ok){ setAuthError(check.message); return; }
+  setAuthError('가입 처리 중…');
+  let res;
+  try{ res = await sb.auth.signUp({ email: usernameToEmail(username), password: pw }); }
+  catch(e){ setAuthError(friendlyAuthError('signup', e && e.message)); return; }
+  const { data, error } = res;
+  if(error){ setAuthError(friendlyAuthError('signup', error.message)); return; }
+  if(!data.session){
+    setAuthError('');
+    showToast('가입 처리 중 문제가 있어요. Supabase에서 Confirm email 옵션을 꺼두었는지 확인해주세요.');
+    go('auth-login');
+    return;
+  }
+  CURRENT_USER = data.user;
+  DATA = DEFAULT_DATA();
+  DATA.username = username;
+  await sb.from('profiles').upsert({ id: CURRENT_USER.id, username });
+  go('onboard-intro');
+}
+
+async function handleLogout(){
+  if(sb) await sb.auth.signOut();
+  CURRENT_USER = null;
+  DATA = DEFAULT_DATA();
+  showToast('로그아웃했어요');
+  go('auth-login');
+}
+
+/* ---- ONBOARDING ---- */
+function renderOnboardIntro(){
+  return `
+  <div style="padding-top:60px; text-align:center;">
+    <div style="font-size:44px;">🌿</div>
+    <h1 style="font-size:26px; margin-top:18px;">알아챔</h1>
+    <p class="lede" style="margin-top:10px;">건강한 변화는<br>알아차림에서 시작됩니다.</p>
+  </div>
+  <div class="card-soft" style="margin-top:40px;">
+    <p style="font-size:13.5px; color:var(--ink-soft); line-height:1.7;">
+    손톱 물어뜯기, 입술 뜯기, 피부 뜯기 같은 무의식적 반복행동을 기록하고,
+    나에게 가장 효과적인 대체 행동을 함께 찾아가는 앱이에요.
+    </p>
+  </div>
+  <div style="margin-top:26px;">
+    <button class="privacy-link" onclick="showPrivacyModal()">개인정보 처리 안내 보기</button>
+  </div>
+  <div style="height:120px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="go('onboard-behavior')">시작하기</button>
+  </div>
+  `;
+}
+
+function renderOnboardBehavior(){
+  const sel = FLOW.ob_behaviors || [];
+  return `
+  <div class="topnav">
+    <div class="backbtn" onclick="go('onboard-intro')">‹</div>
+  </div>
+  <div class="stepdots"><span class="on"></span><span></span><span></span></div>
+  <h2 style="font-size:21px;">어떤 행동을<br>줄이고 싶으신가요?</h2>
+  <p class="lede">여러 개를 고를 수 있어요. 잠시 후 그중 하나를 대표 행동으로 정할게요.</p>
+  <div class="row gap-10" style="margin-top:20px;">
+    ${BEHAVIORS.map(b => `<div class="chip ${sel.includes(b)?'selected':''}" onclick="toggleOb('ob_behaviors','${escAttr(b)}')">${b}</div>`).join('')}
+  </div>
+  <div style="height:100px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${sel.length? '' : 'disabled'} onclick="proceedBehaviorStep()">다음</button>
+  </div>
+  `;
+}
+
+function proceedBehaviorStep(){
+  FLOW.ob_primary = (FLOW.ob_behaviors||[])[0];
+  go('onboard-situation');
+}
+
+function renderOnboardSituation(){
+  const sel = FLOW.ob_situations || [];
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('onboard-behavior')">‹</div></div>
+  <div class="stepdots"><span class="on"></span><span class="on"></span><span></span></div>
+  <h2 style="font-size:21px;">주로 언제<br>이 행동이 나타나나요?</h2>
+  <p class="lede">정확히 몰라도 괜찮아요. 기억나는 대로 골라주세요.</p>
+  <div class="row gap-10" style="margin-top:20px;">
+    ${SITUATIONS.map(s => `<div class="chip ${sel.includes(s)?'selected':''}" onclick="toggleOb('ob_situations','${escAttr(s)}')">${s}</div>`).join('')}
+  </div>
+  <div style="height:100px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${sel.length? '' : 'disabled'} onclick="go('onboard-goal')">다음</button>
+  </div>
+  `;
+}
+
+function renderOnboardGoal(){
+  const sel = FLOW.ob_goal;
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('onboard-situation')">‹</div></div>
+  <div class="stepdots"><span class="on"></span><span class="on"></span><span class="on"></span></div>
+  <h2 style="font-size:21px;">이번 주 목표를<br>정해볼까요?</h2>
+  <p class="lede">완전히 멈추는 것보다, 알아차리고 시도하는 것을 목표로 삼아요.</p>
+  <div class="stack gap-10" style="margin-top:20px;">
+    ${GOALS.map(g => `<div class="chip block ${sel===g?'selected':''}" onclick="setObGoal('${escAttr(g)}')">${g}</div>`).join('')}
+  </div>
+  <div style="height:100px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${sel? '' : 'disabled'} onclick="finishOnboarding()">시작하기</button>
+  </div>
+  `;
+}
+
+function toggleOb(key, val){
+  const arr = FLOW[key] || [];
+  const i = arr.indexOf(val);
+  if(i>=0) arr.splice(i,1); else arr.push(val);
+  FLOW[key] = arr;
+  render();
+}
+function setObGoal(g){ FLOW.ob_goal = g; render(); }
+function escAttr(s){ return s.replace(/'/g, "\\'"); }
+
+async function finishOnboarding(){
+  DATA.behaviors = FLOW.ob_behaviors || [];
+  DATA.primaryBehavior = FLOW.ob_primary || DATA.behaviors[0] || '기타 반복행동';
+  DATA.situations = FLOW.ob_situations || [];
+  DATA.goal = FLOW.ob_goal;
+  DATA.onboarded = true;
+  await saveProfile();
+  FLOW = {};
+  go('home');
+}
+
+/* ---- HOME ---- */
+function renderHome(){
+  const recToday = todayCount(DATA.records);
+  const expToday = todayCount(DATA.experiments.filter(e => !isControl(e.method)));
+  return withBottomNav(`
+  <h2 style="font-size:19px; margin-top:6px;">오늘도 나를<br>알아가는 중이에요</h2>
+  <div class="statgrid" style="margin-top:16px;">
+    <div class="card"><div class="statnum">${recToday}</div><div class="statlabel">오늘 알아차림</div></div>
+    <div class="card"><div class="statnum">${expToday}</div><div class="statlabel">대체 행동 시도</div></div>
+  </div>
+
+  <div class="hero-btn-wrap">
+    <button class="hero-btn" onclick="startRecord()">
+      지금 행동을<br>알아차렸어요
+      <span class="hero-sub">눌러서 바로 기록</span>
+    </button>
+  </div>
+
+  <div class="card-soft" style="margin-top:8px;">
+    <p style="font-size:13.5px; font-weight:600;">이번 주 목표</p>
+    <p style="font-size:13px; color:var(--ink-soft); margin-top:4px;">${DATA.goal || '목표를 아직 설정하지 않았어요'}</p>
+  </div>
+
+  <div class="card" style="margin-top:14px;">
+    <p style="font-size:14px; font-weight:600;">오늘 밤 과제할 예정인가요?</p>
+    <p style="font-size:12.5px; color:var(--ink-soft); margin-top:4px;">평소 자주 나타나는 시간대라면, 미리 준비해볼 수 있어요.</p>
+    <div style="margin-top:12px;">
+      <button class="btn btn-ghost" onclick="go('prevention-setup')">예방 모드 시작하기</button>
+    </div>
+  </div>
+  `, 'home');
+}
+
+function startRecord(){
+  FLOW = { record: { ts: Date.now(), behavior:'', activity:'', feeling:'', intensity: null, awareTiming:'' } };
+  go('record-behavior');
+}
+
+/* ---- RECORD FLOW ---- */
+function renderRecordBehavior(){
+  const r = FLOW.record;
+  const opts = ['손톱','입술','피부','기타'];
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('home')">‹</div></div>
+  <h2 style="font-size:19px;">어떤 행동을<br>알아차렸나요?</h2>
+  <div class="row gap-10" style="margin-top:18px;">
+    ${opts.map(o => `<div class="chip" onclick="pickBehavior('${o}')">${o}</div>`).join('')}
+  </div>
+  <p style="font-size:12px; color:var(--ink-soft); margin-top:22px;">선택하면 바로 저장돼요. 나머지 정보는 원하실 때만 더해주세요.</p>
+  `;
+}
+
+function pickBehavior(label){
+  const map = {'손톱':'손톱 물어뜯기','입술':'입술 뜯기','피부':'피부 뜯기','기타':'기타 반복행동'};
+  FLOW.record.behavior = map[label] || label;
+  const rec = Object.assign({id: uid()}, FLOW.record);
+  DATA.records.push(rec);
+  insertRecord(rec);
+  FLOW.currentRecordId = rec.id;
+  showToast('기록했어요');
+  go('record-detail');
+}
+
+function renderRecordDetail(){
+  const r = FLOW.record;
+  return `
+  <div class="topnav"><div class="backbtn" onclick="skipToCoach()">‹</div></div>
+  <div class="badge">기록 완료</div>
+  <h2 style="font-size:19px; margin-top:10px;">조금 더 알려주실 수 있나요?</h2>
+  <p class="lede">건너뛰어도 괜찮아요.</p>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">언제 알아차렸나요?</p>
+  <p style="font-size:12px; color:var(--ink-soft); margin-top:2px;">알아차리는 시점이 빨라지는지 지도에서 확인할 수 있어요.</p>
+  <div class="row gap-10" style="margin-top:10px;">
+    ${AWARE_TIMINGS.map(t => `<div class="chip ${r.awareTiming===t?'selected':''}" onclick="setRecordField('awareTiming','${escAttr(t)}')">${t}</div>`).join('')}
+  </div>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">무엇을 하고 있었나요?</p>
+  <div class="row gap-10" style="margin-top:10px;">
+    ${ACTIVITIES.map(a => `<div class="chip ${r.activity===a?'selected':''}" onclick="setRecordField('activity','${escAttr(a)}')">${a}</div>`).join('')}
+  </div>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">어떤 느낌에 가까웠나요?</p>
+  <div class="row gap-10" style="margin-top:10px;">
+    ${FEELINGS.map(f => `<div class="chip ${r.feeling===f?'selected':''}" onclick="setRecordField('feeling','${escAttr(f)}')">${f}</div>`).join('')}
+  </div>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">충동의 강도는 어느 정도였나요?</p>
+  <div class="intensity-row" style="margin-top:10px;">
+    ${[1,2,3,4,5].map(n => `<div class="intbtn ${r.intensity===n?'selected':''}" ${intensityBtnStyle(n, r.intensity===n)} onclick="setRecordField('intensity',${n})">${n}</div>`).join('')}
+  </div>
+  <div class="scale-labels"><span>매우 약함</span><span>매우 강함</span></div>
+
+  <div style="height:90px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="saveDetailAndCoach()">다음</button>
+    <button class="btn btn-text" onclick="skipToCoach()">건너뛰기</button>
+  </div>
+  `;
+}
+
+function setRecordField(field, value){
+  FLOW.record[field] = value;
+  const idx = DATA.records.findIndex(r=>r.id===FLOW.currentRecordId);
+  if(idx>=0) DATA.records[idx][field] = value;
+  updateRecordField(FLOW.currentRecordId, field, value);
+  render();
+}
+
+// 알아차린 시점에 따라 다음 화면을 나눔: 한참 뒤 → 다음을 위한 계획, 그 외 → 코치
+function goAfterDetail(){ go(FLOW.record.awareTiming === '한참 뒤' ? 'plan' : 'coach'); }
+function saveDetailAndCoach(){ goAfterDetail(); }
+function skipToCoach(){ goAfterDetail(); }
+
+/* ---- COACH ---- */
+function renderCoach(){
+  // 행동이 끝난 직후라면, 충동이 아직 남아 있는지 먼저 확인
+  if(FLOW.record.awareTiming === '끝난 직후' && !FLOW.urgeChecked){
+    return `
+    <div class="topnav"><div class="backbtn" onclick="go('home')">‹</div></div>
+    <h2 style="font-size:19px;">지금도 충동이<br>남아 있나요?</h2>
+    <p class="lede">행동이 끝났다면 충동이 가라앉았을 수도 있어요. 지금 상태에 맞게 이어갈게요.</p>
+    <div class="stack gap-10" style="margin-top:24px;">
+      <div class="chip block" onclick="answerUrge(true)">네, 아직 있어요</div>
+      <div class="chip block" onclick="answerUrge(false)">아니요, 가라앉았어요</div>
+    </div>
+    `;
+  }
+  const feeling = FLOW.record.feeling || '잘 모르겠음';
+  const method = suggestMethod(feeling);
+  FLOW.method = method;
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('home')">‹</div></div>
+  <p style="font-size:13px; color:var(--ink-soft);">방금 행동을 시작한 가장 가까운 이유는</p>
+  <h2 style="font-size:20px; margin-top:4px;">"${feeling}"</h2>
+  <div class="divider"></div>
+  <p class="lede" style="margin:0 0 14px; color:var(--ink);">${timingLead(FLOW.record.awareTiming)}</p>
+  <div class="card">
+    <p style="font-size:13px; color:var(--ink-soft);">지금 시도해볼 대체 행동</p>
+    ${method.tag ? `<div class="badge" style="margin-top:8px;">${method.tag}</div>` : ''}
+    <h3 style="font-size:18px; margin-top:6px;">${method.name}</h3>
+    <p class="lede" style="margin-top:10px;">${method.desc}</p>
+    <button class="btn btn-ghost" style="margin-top:14px; padding:11px 16px; font-size:14px;" onclick="showWhy()">왜 이 방법인가요?</button>
+  </div>
+  <div style="height:110px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="go('experiment-before')">${method.dur}초 실험 시작</button>
+    <button class="btn btn-text" onclick="showOtherMethods()">다른 방법 선택하기</button>
+  </div>
+  `;
+}
+
+function answerUrge(has){
+  if(has){ FLOW.urgeChecked = true; render(); }
+  else { go('plan'); }
+}
+function startExperimentAnyway(){ FLOW.urgeChecked = true; go('coach'); }
+function finishPlan(){
+  showToast('다음에 써볼 방법을 정했어요');
+  FLOW = {};
+  go('home');
+}
+
+/* ---- PLAN (충동이 가라앉았거나 한참 뒤에 알아차린 경우) ---- */
+function renderPlan(){
+  const r = FLOW.record;
+  const feeling = r.feeling || '잘 모르겠음';
+  const method = suggestMethod(feeling, {noControl:true});
+  FLOW.method = method;
+  const cond = `다음에 ${r.activity ? r.activity + ' 상황에서 ' : ''}${r.feeling ? `'${r.feeling}' 느낌이 들면` : '비슷한 순간이 오면'}`;
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('home')">‹</div></div>
+  <div class="badge">알아차림 기록 완료</div>
+  <h2 style="font-size:19px; margin-top:10px;">다음엔 이렇게 해봐요</h2>
+  <p class="lede">지금은 충동이 가라앉았으니, 충동 줄이기 실험 대신 다음을 위한 계획을 세워봐요. 이 기록은 시간대·상황 패턴을 찾는 데 쓰여요.</p>
+
+  <div class="card" style="margin-top:18px;">
+    <p style="font-size:12.5px; color:var(--ink-soft);">그때의 상황</p>
+    <p style="font-size:15px; font-weight:600; margin-top:4px;">${r.activity || '상황 기록 안 함'} · ${r.feeling || '느낌 기록 안 함'}</p>
+    <div class="divider" style="margin:14px 0;"></div>
+    <p style="font-size:12.5px; color:var(--ink-soft);">${cond}</p>
+    <h3 style="font-size:17px; margin-top:6px;">${method.name}</h3>
+    <p class="lede" style="margin-top:8px;">${method.desc}</p>
+    <button class="btn btn-ghost" style="margin-top:14px; padding:11px 16px; font-size:14px;" onclick="showWhy()">왜 이 방법인가요?</button>
+  </div>
+
+  <div style="height:120px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" onclick="finishPlan()">이렇게 해볼게요</button>
+    <button class="btn btn-text" onclick="startExperimentAnyway()">지금 충동이 있어서 실험할래요</button>
+  </div>
+  `;
+}
+
+function showOtherMethods(){
+  const feeling = FLOW.record.feeling || '잘 모르겠음';
+  const pool = (METHODS[feeling] || METHODS['잘 모르겠음']).concat([CONTROL]);
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.onclick = (e)=>{ if(e.target===overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="modal-sheet">
+      <h3 style="font-size:17px;">다른 방법 선택하기</h3>
+      <div class="stack gap-10" style="margin-top:16px;">
+        ${pool.map((m,i)=>`
+          <div class="chip block" onclick="chooseMethod(${i})">
+            <div style="font-weight:600;">${m.name}</div>
+            <div style="font-size:12px; color:var(--ink-soft); margin-top:3px;">${m.desc}</div>
+            ${theoryOf(m.name) ? `<div style="font-size:11.5px; color:var(--sage-deep); margin-top:4px;">${theoryOf(m.name)}</div>` : ''}
+          </div>`).join('')}
+      </div>
+      <button class="btn btn-text" style="margin-top:14px;" onclick="this.closest('.modal-overlay').remove()">닫기</button>
+    </div>`;
+  document.getElementById('screen').appendChild(overlay);
+  window._otherPool = pool;
+}
+function chooseMethod(i){
+  FLOW.method = window._otherPool[i];
+  document.querySelector('.modal-overlay')?.remove();
+  go('experiment-before');
+}
+
+/* ---- EXPERIMENT ---- */
+function renderExperimentBefore(){
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('coach')">‹</div></div>
+  <h2 style="font-size:19px;">지금 충동은<br>어느 정도인가요?</h2>
+  <p class="lede">실험을 시작하기 전, 지금 상태를 먼저 기록할게요.</p>
+  <div class="intensity-row" style="margin-top:26px;">
+    ${[1,2,3,4,5].map(n => `<div class="intbtn ${FLOW.before===n?'selected':''}" ${intensityBtnStyle(n, FLOW.before===n)} onclick="setBefore(${n})">${n}</div>`).join('')}
+  </div>
+  <div class="scale-labels"><span>매우 약함</span><span>매우 강함</span></div>
+  <div style="height:90px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${FLOW.before?'':'disabled'} onclick="go('experiment-active')">${FLOW.method.name}</button>
+  </div>
+  `;
+}
+function setBefore(n){ FLOW.before = n; render(); }
+
+function renderExperimentActive(){
+  const m = FLOW.method;
+  return `
+  <div style="padding-top:10px; text-align:center;">
+    <p style="font-size:13px; color:var(--ink-soft);">지금 시도해보세요</p>
+    <h2 style="font-size:19px; margin-top:6px;">${m.name}</h2>
+  </div>
+  <div class="timerwrap">
+    <div class="timercircle">
+      <div class="timernum" id="timernum">${m.dur}</div>
+      <div style="font-size:12px; color:var(--ink-soft);">초 남음</div>
+    </div>
+  </div>
+  <div class="quotebar">${m.desc}</div>
+  <div style="height:70px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-text" onclick="go('experiment-after')">지금 끝내기</button>
+  </div>
+  `;
+}
+function startExperimentTimer(){
+  let remaining = FLOW.method.dur;
+  const el = () => document.getElementById('timernum');
+  TIMER_HANDLE = setInterval(()=>{
+    remaining -= 1;
+    if(el()) el().textContent = Math.max(remaining,0);
+    if(remaining<=0){
+      clearInterval(TIMER_HANDLE);
+      go('experiment-after');
+    }
+  },1000);
+}
+
+function renderExperimentAfter(){
+  return `
+  <h2 style="font-size:19px;">지금 충동은<br>어느 정도인가요?</h2>
+  <p class="lede">실험 직후 상태를 기록해주세요.</p>
+  <div class="intensity-row" style="margin-top:26px;">
+    ${[1,2,3,4,5].map(n => `<div class="intbtn ${FLOW.after===n?'selected':''}" ${intensityBtnStyle(n, FLOW.after===n)} onclick="setAfter(${n})">${n}</div>`).join('')}
+  </div>
+  <div class="scale-labels"><span>매우 약함</span><span>매우 강함</span></div>
+  <div style="height:90px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${FLOW.after?'':'disabled'} onclick="go('experiment-feedback')">결과 보기</button>
+  </div>
+  `;
+}
+function setAfter(n){ FLOW.after = n; render(); }
+
+function renderExperimentFeedback(){
+  const diff = FLOW.before - FLOW.after;
+  let msg, tone;
+  if(diff > 0){ msg = `이번 실험에서 충동이 ${FLOW.before}에서 ${FLOW.after}로 줄어들었어요.`; tone='좋아요'; }
+  else if(diff === 0){ msg = `이번에는 충동에 큰 변화가 없었어요. 다른 상황에서 다시 시도해볼 수 있어요.`; tone='기록 완료'; }
+  else { msg = `이번에는 충동이 오히려 조금 늘었어요. 다른 방법도 함께 시도해볼까요?`; tone='기록 완료'; }
+  return `
+  <div style="text-align:center; padding-top:10px;">
+    <div class="badge">${tone}</div>
+  </div>
+  <div class="card" style="margin-top:16px;">
+    <div class="row" style="justify-content:space-between;">
+      <div><p style="font-size:12px;color:var(--ink-soft);">실험 전</p><p class="statnum">${FLOW.before}</p></div>
+      <div style="align-self:center; color:var(--ink-soft);">→</div>
+      <div><p style="font-size:12px;color:var(--ink-soft);">실험 후</p><p class="statnum">${FLOW.after}</p></div>
+    </div>
+  </div>
+  <p class="lede" style="margin-top:16px; font-size:14.5px; color:var(--ink);">${msg}</p>
+  ${FLOW.method && FLOW.method.control ? `<p style="font-size:12.5px; color:var(--ink-soft); margin-top:8px; line-height:1.6;">아무것도 하지 않았을 때의 변화는 다른 방법의 효과를 판단하는 비교 기준으로 쓰여요.</p>` : ''}
+
+  <p style="font-size:13px; color:var(--ink-soft); margin-top:22px;">이 방법이 도움이 됐나요?</p>
+  <div class="stack gap-10" style="margin-top:10px;">
+    <div class="chip block" onclick="finishExperiment('도움됨')">도움이 됐어요</div>
+    <div class="chip block" onclick="finishExperiment('잘모름')">잘 모르겠어요</div>
+    <div class="chip block" onclick="finishExperiment('도움안됨')">도움이 안 됐어요</div>
+  </div>
+  `;
+}
+
+async function finishExperiment(feedback){
+  const exp = {
+    id: uid(),
+    ts: Date.now(),
+    behavior: FLOW.record.behavior,
+    feeling: FLOW.record.feeling || '잘 모르겠음',
+    method: FLOW.method.name,
+    before: FLOW.before,
+    after: FLOW.after,
+    feedback
+  };
+  DATA.experiments.push(exp);
+  const saved = await insertExperiment(exp);
+  if(saved !== false) showToast('실험 결과를 저장했어요');   // 저장 실패 시 실패 안내가 덮어써지지 않도록
+  FLOW = {};
+  go('home');
+}
+
+/* ---- MAP / STATS ---- */
+/* ---- EFFECTS: 느낌별 효과 비교 ---- */
+function renderEffects(){
+  const exps = DATA.experiments.filter(e => e.before != null && e.after != null);
+  const base = controlBaseline();
+  const feelings = Array.from(new Set(exps.filter(e => !isControl(e.method)).map(e => e.feeling)));
+  const baseCard = base
+    ? `<div class="card-soft" style="margin-top:16px;">
+        <p style="font-size:12.5px; color:var(--ink-soft);">비교 기준 · 아무것도 하지 않고 기다렸을 때</p>
+        <p style="font-size:15px; font-weight:700; margin-top:4px;">${fmtChange(base.avg)} · ${base.count}회</p>
+        ${base.count < MIN_TRIES ? `<p style="font-size:12px; color:var(--ink-soft); margin-top:4px;">기다리기 기록이 적어서 아래 비교는 참고용이에요.</p>` : ''}
+       </div>`
+    : `<div class="card-soft" style="margin-top:16px;">
+        <p style="font-size:13px; line-height:1.7; color:var(--ink-soft);">기다리기 기록이 아직 없어요. 코치 화면의 '다른 방법 선택하기'에서 '아무것도 하지 않고 1분 기다리기'를 해보면, 다른 방법이 기다리는 것보다 더 도움이 되는지 비교할 수 있어요.</p>
+       </div>`;
+  const sections = feelings.map(f => {
+    const stats = methodStats(exps.filter(e => e.feeling === f && !isControl(e.method)));
+    return `
+    <p style="font-size:14px; font-weight:700; margin-top:22px;">${f}</p>
+    <div class="card" style="margin-top:8px;">
+      ${stats.map(x => {
+        const provisional = x.count < MIN_TRIES;
+        const vs = base ? ` · 기다리기보다 ${Math.abs(x.avg - base.avg).toFixed(1)}점 ${x.avg - base.avg >= 0 ? '더 감소' : '덜 감소'}${(provisional || base.count < MIN_TRIES) ? ' (참고)' : ''}` : '';
+        return `<div class="list-row" style="flex-direction:column; align-items:flex-start; gap:2px;">
+          <span class="v" style="max-width:100%; text-align:left;">${x.method}${provisional ? ' <span class="badge" style="margin-left:6px;">잠정</span>' : ''}</span>
+          <span class="k">${fmtChange(x.avg)} · ${x.count}회${vs}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('map')">‹</div></div>
+  <h2 style="font-size:19px;">느낌별 효과 비교</h2>
+  <p class="lede">같은 느낌에서 어떤 방법이 충동을 더 줄였는지 비교해요. ${MIN_TRIES}회 미만 시도한 방법은 '잠정'이에요.</p>
+  ${baseCard}
+  ${feelings.length ? sections : '<p style="font-size:13.5px; color:var(--ink-soft); margin-top:20px;">아직 비교할 실험 기록이 없어요.</p>'}
+  <div style="height:30px;"></div>
+  `;
+}
+
+function renderMap(){
+  const hasData = DATA.records.length > 0;
+  const timeLabel = hourBucketLabel(DATA.records);
+  const topSituation = mostFrequent(DATA.records.map(r=>r.activity).filter(Boolean));
+  const topFeeling = mostFrequent(DATA.records.map(r=>r.feeling).filter(Boolean));
+  const { best, provisional: bestProvisional } = bestMethodOverall(DATA.experiments);
+  const ts = summarizeTiming(DATA.records);
+  const trendLine = ts.trend
+    ? `<p style="font-size:12px; color:var(--ink-soft); margin-top:8px;">하는 도중 알아차린 비율: 처음 ${ts.trend.first}건 ${ts.trend.firstPct}% → 최근 ${ts.trend.recent}건 ${ts.trend.recentPct}%</p>` : '';
+  const timingCard = ts.total === 0
+    ? `<p style="font-size:14px; color:var(--ink-soft); margin-top:6px;">아직 알 수 없어요. 기록할 때 "언제 알아차렸나요?"에 답해보세요.</p>`
+    : `<div style="margin-top:6px;">
+        ${Object.entries(ts.counts).map(([k,v])=>`<div class="list-row"><span class="k">${k}</span><span class="v">${v}회</span></div>`).join('')}
+       </div>${trendLine}`;
+
+  return withBottomNav(`
+  <h2 style="font-size:19px; margin-top:6px;">나의 HLEX 지도</h2>
+  <p class="lede">기록이 쌓일수록 나에게 맞는 패턴이 선명해져요.</p>
+
+  ${!hasData ? `
+    <div class="card-soft" style="margin-top:20px;">
+      <p style="font-size:13.5px; color:var(--ink-soft);">아직 기록이 없어요. 홈 화면에서 알아차린 행동을 기록해보세요.</p>
+    </div>
+  ` : `
+    <div class="stack gap-12" style="margin-top:18px;">
+      <div class="card">
+        <p style="font-size:12.5px; color:var(--ink-soft);">가장 자주 발생한 시간</p>
+        <p style="font-size:16px; font-weight:700; margin-top:4px;">${timeLabel || '아직 알 수 없어요'}</p>
+      </div>
+      <div class="card">
+        <p style="font-size:12.5px; color:var(--ink-soft);">가장 자주 나타난 상황</p>
+        <p style="font-size:16px; font-weight:700; margin-top:4px;">${topSituation ? `${topSituation[0]} (${topSituation[1]}회)` : '아직 알 수 없어요'}</p>
+      </div>
+      <div class="card">
+        <p style="font-size:12.5px; color:var(--ink-soft);">가장 자주 나타난 느낌</p>
+        <p style="font-size:16px; font-weight:700; margin-top:4px;">${topFeeling ? `${topFeeling[0]} (${topFeeling[1]}회)` : '아직 알 수 없어요'}</p>
+      </div>
+      <div class="card">
+        <p style="font-size:12.5px; color:var(--ink-soft);">알아차린 시점</p>
+        ${timingCard}
+      </div>
+      <div class="card">
+        <p style="font-size:12.5px; color:var(--ink-soft);">가장 효과가 좋았던 방법</p>
+        <p style="font-size:16px; font-weight:700; margin-top:4px;">${best ? `${best.method}` : '아직 실험 기록이 없어요'}</p>
+        ${best ? `<p style="font-size:12px; color:var(--ink-soft); margin-top:4px;">${fmtChange(best.avg)} · ${best.count}회 시도${bestProvisional ? ` · 잠정 (${MIN_TRIES}회 이상 시도하면 확정돼요)` : ''}</p>` : ''}
+        ${DATA.experiments.length ? `<button class="btn btn-ghost" style="margin-top:12px; padding:11px 16px; font-size:14px;" onclick="go('effects')">느낌별 효과 비교 보기</button>` : ''}
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <p style="font-size:14px; font-weight:600;">최근 기록</p>
+    <div class="card" style="margin-top:10px;">
+      ${DATA.records.slice(-5).reverse().map(r => `
+        <div class="list-row">
+          <span class="k">${fmtTime(r.ts)}</span>
+          <span class="v">${r.behavior}${r.feeling ? ' · '+r.feeling : ''}</span>
+        </div>`).join('')}
+    </div>
+  `}
+  `, 'map');
+}
+
+/* ---- PREVENTION MODE ---- */
+function renderPreventionSetup(){
+  const sel = FLOW.prevSituation;
+  const dur = FLOW.prevDuration || 15;
+  return `
+  <div class="topnav"><div class="backbtn" onclick="go('home')">‹</div></div>
+  <h2 style="font-size:19px;">예방 모드를<br>시작해볼까요?</h2>
+  <p class="lede">위험 상황을 미리 준비하면, 행동이 시작되기 전에 알아차릴 수 있어요.</p>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">지금 어떤 상황인가요?</p>
+  <div class="row gap-10" style="margin-top:10px;">
+    ${SITUATIONS.filter(s=>s!=='잘 모르겠음').map(s => `<div class="chip ${sel===s?'selected':''}" onclick="setPrevSituation('${escAttr(s)}')">${s}</div>`).join('')}
+  </div>
+
+  <p style="font-size:13.5px; font-weight:600; margin-top:22px;">얼마 동안 집중할까요?</p>
+  <div class="row gap-10" style="margin-top:10px;">
+    ${[15,25,45].map(d => `<div class="chip ${dur===d?'selected':''}" onclick="setPrevDuration(${d})">${d}분</div>`).join('')}
+  </div>
+
+  <div class="card-soft" style="margin-top:24px;">
+    <p style="font-size:13px; color:var(--ink-soft);">준비물 알림</p>
+    <p style="font-size:13.5px; margin-top:4px;">립밤, 물, 피젯을 손 닿는 곳에 미리 준비해보세요.</p>
+  </div>
+
+  <div style="height:100px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-primary" ${sel?'':'disabled'} onclick="startPrevention()">집중 모드 시작</button>
+  </div>
+  `;
+}
+function setPrevSituation(s){ FLOW.prevSituation = s; render(); }
+function setPrevDuration(d){ FLOW.prevDuration = d; render(); }
+function startPrevention(){
+  FLOW.prevRemaining = (FLOW.prevDuration||15) * 60;
+  FLOW.prevStart = Date.now();
+  go('prevention-active');
+}
+function renderPreventionActive(){
+  const mm = String(Math.floor(FLOW.prevRemaining/60)).padStart(2,'0');
+  const ss = String(FLOW.prevRemaining%60).padStart(2,'0');
+  return `
+  <div style="text-align:center; padding-top:20px;">
+    <div class="badge">집중 모드</div>
+    <h2 style="font-size:19px; margin-top:10px;">${FLOW.prevSituation}</h2>
+  </div>
+  <div class="timerwrap">
+    <div class="timercircle">
+      <div class="timernum" id="prevtimer">${mm}:${ss}</div>
+      <div style="font-size:12px; color:var(--ink-soft);">남음</div>
+    </div>
+  </div>
+  <div class="quotebar">조용히 상태를 확인하고 있어요. 립밤, 물, 피젯을 준비해두셨나요?</div>
+  <div style="height:70px;"></div>
+  <div class="footer-fixed" style="position:absolute; bottom:0; left:0; right:0;">
+    <button class="btn btn-text" onclick="go('prevention-checkin')">지금 종료하기</button>
+  </div>
+  `;
+}
+function startPreventionTimer(){
+  TIMER_HANDLE = setInterval(()=>{
+    FLOW.prevRemaining -= 1;
+    const el = document.getElementById('prevtimer');
+    if(FLOW.prevRemaining <= 0){
+      clearInterval(TIMER_HANDLE);
+      go('prevention-checkin');
+      return;
+    }
+    if(el){
+      const mm = String(Math.floor(FLOW.prevRemaining/60)).padStart(2,'0');
+      const ss = String(FLOW.prevRemaining%60).padStart(2,'0');
+      el.textContent = `${mm}:${ss}`;
+    }
+  },1000);
+}
+function renderPreventionCheckin(){
+  return `
+  <h2 style="font-size:19px; margin-top:20px;">방금 손톱이나<br>입술을 만졌나요?</h2>
+  <p class="lede">있는 그대로 답해주셔도 괜찮아요. 이 응답이 다음 예방에 도움이 돼요.</p>
+  <div class="stack gap-10" style="margin-top:26px;">
+    <div class="chip block" onclick="finishPrevention('네')">네</div>
+    <div class="chip block" onclick="finishPrevention('아니요')">아니요</div>
+    <div class="chip block" onclick="finishPrevention('잘 모르겠어요')">잘 모르겠어요</div>
+  </div>
+  `;
+}
+async function finishPrevention(occurred){
+  const session = { id: uid(), ts: Date.now(), situation: FLOW.prevSituation, occurred };
+  DATA.preventionSessions.push(session);
+  const saved = await insertPrevention(session);
+  if(saved !== false) showToast('집중 모드를 마쳤어요');
+  FLOW = {};
+  go('home');
+}
+
+/* ---- SETTINGS ---- */
+function renderSettings(){
+  return withBottomNav(`
+  <h2 style="font-size:19px; margin-top:6px;">설정</h2>
+
+  <p style="font-size:13px; font-weight:600; margin-top:20px; color:var(--ink-soft);">계정</p>
+  <div class="card" style="margin-top:8px;">
+    <div class="list-row"><span class="k">아이디</span><span class="v">${DATA.username || '-'}</span></div>
+  </div>
+  <div style="margin-top:10px;">
+    <button class="btn btn-ghost" onclick="handleLogout()">로그아웃</button>
+  </div>
+
+  <p style="font-size:13px; font-weight:600; margin-top:22px; color:var(--ink-soft);">나의 정보</p>
+  <div class="card" style="margin-top:8px;">
+    <div class="list-row"><span class="k">대표 행동</span><span class="v">${DATA.primaryBehavior || '-'}</span></div>
+    <div class="list-row"><span class="k">이번 주 목표</span><span class="v">${DATA.goal || '-'}</span></div>
+    <div class="list-row"><span class="k">전체 기록 수</span><span class="v">${DATA.records.length}건</span></div>
+    <div class="list-row"><span class="k">전체 실험 수</span><span class="v">${DATA.experiments.length}건</span></div>
+  </div>
+
+  <p style="font-size:13px; font-weight:600; margin-top:22px; color:var(--ink-soft);">데이터</p>
+  <div class="stack gap-10" style="margin-top:8px;">
+    <button class="btn btn-ghost" onclick="exportData()">내 기록 내보내기 (JSON)</button>
+    <button class="btn btn-ghost" onclick="confirmReset()">전체 데이터 초기화</button>
+  </div>
+
+  <p style="font-size:13px; font-weight:600; margin-top:22px; color:var(--ink-soft);">안내</p>
+  <div class="card" style="margin-top:8px;">
+    <p style="font-size:13px; line-height:1.7; color:var(--ink-soft);">
+    알아챔은 사용자의 행동 인식과 자기 관리를 지원하는 헬스케어 도구입니다.
+    질환을 진단하거나 전문적인 의료서비스를 대체하지 않습니다.
+    </p>
+    <button class="privacy-link" style="margin-top:10px;" onclick="showPrivacyModal()">개인정보 처리 안내 자세히 보기</button>
+  </div>
+
+  <div class="card-soft" style="margin-top:14px;">
+    <p style="font-size:13px; font-weight:600;">전문가 상담이 필요한 경우</p>
+    <p style="font-size:12.5px; color:var(--ink-soft); margin-top:6px; line-height:1.7;">
+    출혈이나 상처가 반복되거나, 감염이 의심되거나, 행동으로 인한 고통이 크다면
+    의료 전문가와 상담해보시길 권해요.
+    </p>
+  </div>
+  `, 'settings');
+}
+
+function exportData(){
+  const blob = new Blob([JSON.stringify(DATA, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'hlex-data.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('내보내기 파일을 다운로드했어요');
+}
+
+function confirmReset(){
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal-sheet">
+      <h3 style="font-size:17px;">전체 데이터를 초기화할까요?</h3>
+      <p class="lede" style="margin-top:10px;">모든 기록, 실험, 예방 모드 이력이 삭제돼요. 이 작업은 되돌릴 수 없어요.</p>
+      <div class="stack gap-10" style="margin-top:20px;">
+        <button class="btn btn-clay" onclick="doReset()">초기화하기</button>
+        <button class="btn btn-text" onclick="this.closest('.modal-overlay').remove()">취소</button>
+      </div>
+    </div>`;
+  document.getElementById('screen').appendChild(overlay);
+}
+async function doReset(){
+  const wiped = await wipeAllData();
+  document.querySelector('.modal-overlay')?.remove();
+  if(wiped === false) return;   // 서버 삭제에 실패하면 화면 데이터를 지우지 않는다
+  DATA = DEFAULT_DATA();
+  showToast('초기화했어요');
+  go('onboard-intro');
+}
+
+function showPrivacyModal(){
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.onclick = (e)=>{ if(e.target===overlay) overlay.remove(); };
+  overlay.innerHTML = `
+    <div class="modal-sheet">
+      <h3 style="font-size:17px;">개인정보 처리 안내</h3>
+      <div class="stack gap-10" style="margin-top:14px; font-size:13px; color:var(--ink-soft); line-height:1.7;">
+        <p>· 꼭 필요한 정보만 수집하며, 회원가입 없이 체험할 수 있어요.</p>
+        <p>· 기록은 언제든 삭제하거나 전체 초기화할 수 있어요.</p>
+        <p>· 사진은 기본적으로 기기 내에만 저장되며, 카메라 영상은 저장하지 않아요.</p>
+        <p>· 원하실 때 내 기록을 파일로 내보낼 수 있어요.</p>
+      </div>
+      <button class="btn btn-text" style="margin-top:16px;" onclick="this.closest('.modal-overlay').remove()">닫기</button>
+    </div>`;
+  document.getElementById('screen').appendChild(overlay);
+}
+
+/* ---------------------------- BOOT ---------------------------- */
+(async function boot(){
+  if(!sb){
+    // Supabase 설정이 안 돼 있으면 안내만 하고 로컬 빈 데이터로 진행
+    DATA = DEFAULT_DATA();
+    ROUTE = 'onboard-intro';
+    render();
+    console.warn('SUPABASE_URL / SUPABASE_ANON_KEY를 설정해주세요. 지금은 로그인 없이 데모만 볼 수 있어요.');
+    return;
+  }
+  CURRENT_USER = await checkSession();
+  if(!CURRENT_USER){
+    ROUTE = 'auth-login';
+    render();
+    return;
+  }
+  await loadData();
+  ROUTE = DATA.onboarded ? 'home' : 'onboard-intro';
+  render();
+
+  sb.auth.onAuthStateChange((event) => {
+    if(event === 'SIGNED_OUT'){
+      CURRENT_USER = null;
+      DATA = DEFAULT_DATA();
+      go('auth-login');
+    }
+  });
+})();
+</script>
+</body>
+</html>
